@@ -22,7 +22,7 @@ const paginatedOperations = [
 	'getSubredditPosts', 'getCompanyJobs', 'searchJobs',
 	'getMarketplaceListings', 'searchMarketplace', 'searchTags',
 	'searchPlaces', 'searchBusinesses', 'searchCategories', 'searchListings',
-	'getCategoryVideos', 'searchUsers',
+	'getBusinessReviews', 'getBoardPosts',
 ];
 
 export class ByCrawl implements INodeType {
@@ -83,7 +83,7 @@ export class ByCrawl implements INodeType {
 				name: 'returnAll',
 				type: 'boolean',
 				default: false,
-				description: 'Whether to return all results or only up to a given limit',
+				description: 'Whether to request all available pages on supported operations. Other operations return one batch. Each request may consume credits.',
 				displayOptions: {
 					hide: { resource: ['threads'], operation: ['getUserPosts'] },
 					show: {

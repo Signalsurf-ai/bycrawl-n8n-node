@@ -123,7 +123,7 @@ export const tiktokOperations: INodeProperties[] = [
       {
         name: 'Get Categories',
         value: 'getCategories',
-        description: 'Get TikTok trending/category videos',
+        description: 'Unavailable on the current gateway. Kept for existing workflows.',
         action: 'Get TikTok trending/category videos',
         routing: {
           request: {

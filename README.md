@@ -22,11 +22,11 @@ You need a ByCrawl API key to use this node.
 
 | Platform | Operations | Examples |
 |---|---|---|
-| Threads | 8 | Get User, Search Posts, Get Public Feed |
+| Threads | 6 | Get User, Search Posts, Search Users |
 | Instagram | 5 | Get User, Get Post, Search Tags |
 | Facebook | 8 | Get User, Search Posts, Marketplace |
 | X / Twitter | 4 | Get User, Get Post, Search Posts |
-| TikTok | 7 | Get User, Get Video, Search Videos, Subtitles |
+| TikTok | 6 | Get User, Get Video, Search Videos, Subtitles |
 | YouTube | 5 | Get Channel, Get Video, Transcription |
 | Reddit | 6 | Get Subreddit, Get User, Search Posts |
 | LinkedIn | 7 | Get User, Get Company, Search Jobs |
@@ -37,6 +37,10 @@ You need a ByCrawl API key to use this node.
 | 591 Rent | 2 | Search Listings, Get Listing |
 | Web Fetch | 1 | Fetch Page |
 
+Threads Get User Replies, Threads Get Public Feed and TikTok Get Categories
+remain in the node for saved workflow compatibility. The current gateway
+no longer serves these operations.
+
 ## Resources
 
 - [ByCrawl API Documentation](https://bycrawl.com/en/docs)
@@ -45,10 +49,29 @@ You need a ByCrawl API key to use this node.
 ## License
 
 [MIT](LICENSE)
-# Threads user-post scope
 
-Get User Posts returns the first public batch only, not a complete history.
-It does not paginate or accept a custom count. Return All/Limit are hidden for
-this operation; existing operation IDs and `posts` unwrapping stay unchanged.
-Repeat runs fetch the first batch again. A package update is required for installed
-nodes to receive this correction; merging repository code alone does not publish it.
+## Pagination and request cost
+
+Each page is a separate API request and can consume credits. With **Return All**
+off, **Limit** caps the number of output items. Turn on **Return All** to follow
+available pages on these operations.
+
+| Platform | Operations | Next page |
+|---|---|---|
+| Instagram | Get User Posts, Get Post Comments | `nextCursor` |
+| X | Get User Posts, Search Posts | `nextCursor` |
+| TikTok | Get Video Comments | `cursor` and `hasMore` |
+| Reddit | Get Subreddit Posts, Get User Posts, Search Posts | `after` |
+| Trustpilot | Get Business Reviews, Search Businesses | Page number up to 100 |
+
+The node stops on an empty page, a terminal response or a repeated cursor.
+Canceling an execution stops further page requests. A failed page fails the
+operation. Other operations fetch a single batch, including endpoints that
+accept a manual offset or page number. An installed node needs a package update
+to pick up these changes.
+
+### Threads user posts
+
+Get User Posts returns the first public batch only. It has no pagination or
+custom count. Return All and Limit are hidden. Existing operation IDs and
+`posts` unwrapping stay unchanged. Repeat runs fetch the first batch again.

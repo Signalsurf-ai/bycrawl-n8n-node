@@ -47,7 +47,7 @@ export const threadsOperations: INodeProperties[] = [
       {
         name: 'Get User Replies',
         value: 'getUserReplies',
-        description: 'Get replies by a Threads user',
+        description: 'Retired by the gateway. Kept for existing workflows.',
         action: 'Get replies by a Threads user',
         routing: {
           request: {
@@ -148,7 +148,7 @@ export const threadsOperations: INodeProperties[] = [
       {
         name: 'Get Public Feed',
         value: 'getPublicFeed',
-        description: 'Get the Threads public feed',
+        description: 'Unavailable on the current gateway. Kept for existing workflows.',
         action: 'Get the Threads public feed',
         routing: {
           request: {
