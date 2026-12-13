@@ -222,7 +222,7 @@ export const trustpilotFields: INodeProperties[] = [
         displayName: 'Page',
         name: 'page',
         type: 'number',
-        typeOptions: { minValue: 1 },
+        typeOptions: { minValue: 1, maxValue: 100 },
         default: 1,
         description: 'Page number',
         routing: {

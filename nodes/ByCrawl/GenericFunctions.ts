@@ -1,81 +1,106 @@
 import type {
+	DeclarativeRestApiSettings,
+	IDataObject,
 	IExecutePaginationFunctions,
 	INodeExecutionData,
-	IDataObject,
 } from 'n8n-workflow';
-import type { DeclarativeRestApiSettings } from 'n8n-workflow';
 
-/**
- * ByCrawl API pagination handler.
- *
- * Supports two cursor patterns returned by the API:
- *  1. { cursor: "...", hasMore: true }         — Threads posts, TikTok, etc.
- *  2. { nextCursor: "..." }                    — Facebook, Reddit, etc.
- *  3. { pageInfo: { endCursor, hasNextPage } } — Threads search
- *
- * All use `cursor` as the query parameter for the next page.
- */
+// Several single-batch operations share the same name as a paginated operation.
+const pageParameters = new Map<string, 'cursor' | 'after' | 'page'>([
+	['instagram.getUserPosts', 'cursor'],
+	['instagram.getPostComments', 'cursor'],
+	['x.getUserPosts', 'cursor'],
+	['x.searchPosts', 'cursor'],
+	['tiktok.getVideoComments', 'cursor'],
+	['reddit.getSubredditPosts', 'after'],
+	['reddit.getUserPosts', 'after'],
+	['reddit.searchPosts', 'after'],
+	['trustpilot.getBusinessReviews', 'page'],
+	['trustpilot.searchBusinesses', 'page'],
+]);
+
+function nextPage(body: unknown, parameter: string, current: unknown): string | undefined {
+	if (!body || typeof body !== 'object' || Array.isArray(body)) return;
+	const data = body as IDataObject;
+	if (data.hasMore === false) return;
+
+	if (parameter === 'page') {
+		const pagination = data.pagination as IDataObject | undefined;
+		const page = pagination?.currentPage;
+		const total = pagination?.totalPages;
+		if (typeof page !== 'number' || typeof total !== 'number') return;
+		if (!Number.isSafeInteger(page) || !Number.isSafeInteger(total)) return;
+		if (page !== Number(current ?? 1) || page < 1 || page >= Math.min(total, 100)) return;
+		return String(page + 1);
+	}
+
+	const info = data.pageInfo as IDataObject | undefined;
+	const cursor = parameter === 'after'
+		? data.after
+		: data.nextCursor ?? data.cursor ?? (info?.hasNextPage === true ? info.endCursor : undefined);
+	return typeof cursor === 'string' && cursor.trim() ? cursor : undefined;
+}
+
 export async function byCrawlApiPagination(
 	this: IExecutePaginationFunctions,
 	requestData: DeclarativeRestApiSettings.ResultOptions,
 ): Promise<INodeExecutionData[]> {
-	const responseData: INodeExecutionData[] = [];
-	const returnAll = this.getNodeParameter('returnAll', false) as boolean;
-	const limit = returnAll ? 0 : (this.getNodeParameter('limit', 100) as number);
+	const resource = this.getNodeParameter('resource', '');
+	const operation = this.getNodeParameter('operation', '');
+	const parameter = pageParameters.get(`${resource}.${operation}`);
+	const returnAll = this.getNodeParameter('returnAll', false);
+	const limit = returnAll ? Infinity : (this.getNodeParameter('limit', 50) as number);
+	const signal = this.getExecutionCancelSignal?.();
+	const items: INodeExecutionData[] = [];
+	const qs = { ...requestData.options.qs };
+	const seen = new Set<string>();
+	if (parameter && qs[parameter] != null) seen.add(String(qs[parameter]));
 
-	requestData.options.qs = requestData.options.qs ?? {};
+	// RoutingNode applies postReceive from the original requestData even when a
+	// separate options object is passed to makeRoutingRequest. Capture metadata
+	// before rootProperty unwraps the items. Keep the caller's actions intact.
+	const original = requestData.postReceive;
+	let envelope: unknown;
+	if (parameter && original?.length) {
+		requestData.postReceive = [
+			{
+				data: { parameterValue: undefined },
+				actions: [async (rows, response) => {
+					envelope = response.body;
+					return rows;
+				}],
+			},
+			...original,
+		];
+	}
 
-	let hasMore = true;
-	const seenCursors = new Set<string>();
-
-	do {
-		const pageResponse = await this.makeRoutingRequest(requestData);
-
-		for (const item of pageResponse) {
-			responseData.push(item);
-
-			if (!returnAll && responseData.length >= limit) {
-				return responseData.slice(0, limit);
+	try {
+		while (items.length < limit) {
+			signal?.throwIfAborted();
+			envelope = undefined;
+			const page = await this.makeRoutingRequest({
+				...requestData,
+				options: {
+					...requestData.options,
+					qs: { ...qs },
+					abortSignal: requestData.options.abortSignal ?? signal,
+				},
+			});
+			signal?.throwIfAborted();
+			for (const item of page) {
+				items.push(item);
+				if (items.length >= limit) return items;
 			}
+			if (!parameter || !page.length) break;
+			// Only an untransformed response can carry metadata on an output item.
+			const body = original?.length ? envelope : page.length === 1 ? page[0].json : undefined;
+			const next = nextPage(body, parameter, qs[parameter]);
+			if (!next || seen.has(next)) break;
+			seen.add(next);
+			qs[parameter] = next;
 		}
-
-		// Try to extract cursor from the raw response
-		// The response structure varies: the pagination fields are at the top level
-		// of the original response, but postReceive may have already unwrapped the array.
-		// We need to check the last page response for cursor info.
-		const lastItem = pageResponse[pageResponse.length - 1];
-		if (!lastItem) break;
-
-		const json = lastItem.json as IDataObject;
-
-		// Pattern 1: { cursor, hasMore }
-		// Pattern 2: { nextCursor }
-		// Pattern 3: { pageInfo: { endCursor, hasNextPage } }
-		let nextCursor: string | undefined;
-
-		if (json.hasMore === false) break;
-
-		if (json.cursor && typeof json.cursor === 'string') {
-			nextCursor = json.cursor;
-		} else if (json.nextCursor && typeof json.nextCursor === 'string') {
-			nextCursor = json.nextCursor;
-		} else if (json.pageInfo && typeof json.pageInfo === 'object') {
-			const pageInfo = json.pageInfo as IDataObject;
-			if (pageInfo.hasNextPage && pageInfo.endCursor) {
-				nextCursor = pageInfo.endCursor as string;
-			}
-		}
-
-		if (!nextCursor || seenCursors.has(nextCursor)) {
-			hasMore = false;
-		} else {
-			seenCursors.add(nextCursor);
-			requestData.options.qs = {
-				...requestData.options.qs,
-				cursor: nextCursor,
-			};
-		}
-	} while (hasMore);
-
-	return responseData;
+		return items;
+	} finally {
+		requestData.postReceive = original;
+	}
 }

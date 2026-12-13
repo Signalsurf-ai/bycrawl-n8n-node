@@ -18,7 +18,7 @@ test('Threads user posts has no automatic pagination or inert count controls', (
 async function paginate(pages, { returnAll = true, limit = 50 } = {}) {
   const cursors = [];
   const result = await byCrawlApiPagination.call({
-    getNodeParameter: name => ({ returnAll, limit })[name],
+    getNodeParameter: name => ({ resource: 'instagram', operation: 'getUserPosts', returnAll, limit })[name],
     makeRoutingRequest: async request => {
       cursors.push(request.options.qs.cursor);
       assert.equal(request.options.qs.q, 'fixture');
