@@ -137,8 +137,9 @@ function valid(value: unknown): value is IDataObject {
   if (!record(value) || value.error || value.warning) return false;
   if ('success' in value && value.success !== true) return false;
   if ('ok' in value && value.ok !== true) return false;
-  if ('statusCode' in value) {
-    const code = value.statusCode;
+  for (const key of ['statusCode', 'status_code']) {
+    if (!(key in value)) continue;
+    const code = value[key];
     if ((typeof code !== 'number' && typeof code !== 'string') || !/^2\d\d$/.test(String(code))) return false;
   }
   return [value.errors, value.warnings].every(v => !v || (Array.isArray(v) && v.length === 0));
