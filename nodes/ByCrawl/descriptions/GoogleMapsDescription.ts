@@ -1,4 +1,5 @@
 import { INodeProperties } from 'n8n-workflow';
+import { checkMaps, placesSearchResults } from '../OperationChecks';
 
 export const gmapsOperations: INodeProperties[] = [
   {
@@ -13,7 +14,7 @@ export const gmapsOperations: INodeProperties[] = [
       {
         name: 'Search Places',
         value: 'searchPlaces',
-        description: 'Search Google Maps places',
+        description: 'Return one item per place, including an exact match',
         action: 'Search Google Maps places',
         routing: {
           request: {
@@ -23,17 +24,8 @@ export const gmapsOperations: INodeProperties[] = [
               q: '={{$parameter["query"]}}',
             },
           },
-          send: { paginate: true },
-          output: {
-            postReceive: [
-              {
-                type: 'rootProperty',
-                properties: {
-                  property: 'places',
-                },
-              },
-            ],
-          },
+          send: { paginate: true, preSend: [checkMaps] },
+          output: { postReceive: [placesSearchResults] },
         },
       },
       {
@@ -42,6 +34,7 @@ export const gmapsOperations: INodeProperties[] = [
         description: 'Get full details for a place',
         action: 'Get full details for a place',
         routing: {
+          send: { preSend: [checkMaps] },
           request: {
             method: 'GET',
             url: '/gmaps/places',

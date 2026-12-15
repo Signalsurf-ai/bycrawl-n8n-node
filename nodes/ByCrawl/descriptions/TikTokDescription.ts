@@ -1,4 +1,5 @@
 import { INodeProperties } from 'n8n-workflow';
+import { checkTikTok, retired } from '../OperationChecks';
 
 export const tiktokOperations: INodeProperties[] = [
   {
@@ -16,6 +17,7 @@ export const tiktokOperations: INodeProperties[] = [
         description: 'Get a TikTok user profile',
         action: 'Get a TikTok user profile',
         routing: {
+          send: { preSend: [checkTikTok] },
           request: {
             method: 'GET',
             url: '=/tiktok/users/{{$parameter["username"]}}',
@@ -32,7 +34,7 @@ export const tiktokOperations: INodeProperties[] = [
             method: 'GET',
             url: '=/tiktok/users/{{$parameter["username"]}}/videos',
           },
-          send: { paginate: true },
+          send: { paginate: true, preSend: [checkTikTok] },
           output: {
             postReceive: [
               {
@@ -51,6 +53,7 @@ export const tiktokOperations: INodeProperties[] = [
         description: 'Get a single TikTok video',
         action: 'Get a TikTok video',
         routing: {
+          send: { preSend: [checkTikTok] },
           request: {
             method: 'GET',
             url: '=/tiktok/videos/{{$parameter["videoId"]}}',
@@ -68,7 +71,7 @@ export const tiktokOperations: INodeProperties[] = [
             url: '=/tiktok/videos/{{$parameter["videoId"]}}/comments',
             timeout: 120000,
           },
-          send: { paginate: true },
+          send: { paginate: true, preSend: [checkTikTok] },
           output: {
             postReceive: [
               {
@@ -87,6 +90,7 @@ export const tiktokOperations: INodeProperties[] = [
         description: 'Get subtitles for a TikTok video',
         action: 'Get subtitles for a TikTok video',
         routing: {
+          send: { preSend: [checkTikTok] },
           request: {
             method: 'GET',
             url: '=/tiktok/videos/{{$parameter["videoId"]}}/subtitles',
@@ -96,7 +100,7 @@ export const tiktokOperations: INodeProperties[] = [
       {
         name: 'Search Videos',
         value: 'searchVideos',
-        description: 'Search TikTok videos',
+        description: 'A successful search costs 2 credits per requested video. Omit Count to request 20 videos (40 credits).',
         action: 'Search TikTok videos',
         routing: {
           request: {
@@ -107,7 +111,7 @@ export const tiktokOperations: INodeProperties[] = [
             },
             timeout: 120000,
           },
-          send: { paginate: true },
+          send: { paginate: true, preSend: [checkTikTok] },
           output: {
             postReceive: [
               {
@@ -121,16 +125,12 @@ export const tiktokOperations: INodeProperties[] = [
         },
       },
       {
-        name: 'Get Categories',
+        name: 'Get Categories (Retired)',
         value: 'getCategories',
-        description: 'Unavailable on the current gateway. Kept for existing workflows.',
-        action: 'Get TikTok trending/category videos',
+        description: 'TikTok categories are retired. Use Search Videos with a keyword and check the requested count.',
+        action: 'Get Categories (retired)',
         routing: {
-          request: {
-            method: 'GET',
-            url: '/tiktok/categories',
-            timeout: 120000,
-          },
+          send: { preSend: [retired('TikTok categories are retired. Use Search Videos with a keyword and check the requested count.')] },
         },
       },
     ],
@@ -255,47 +255,7 @@ export const tiktokFields: INodeProperties[] = [
         type: 'number',
         typeOptions: { minValue: 1, maxValue: 30 },
         default: 20,
-        description: 'Number of videos to return (max 30)',
-        routing: {
-          request: {
-            qs: { count: '={{$value}}' },
-          },
-        },
-      },
-    ],
-  },
-  {
-    displayName: 'Additional Fields',
-    name: 'additionalFields',
-    type: 'collection',
-    placeholder: 'Add Field',
-    default: {},
-    displayOptions: {
-      show: {
-        resource: ['tiktok'],
-        operation: ['getCategories'],
-      },
-    },
-    options: [
-      {
-        displayName: 'Category',
-        name: 'category',
-        type: 'string',
-        default: '',
-        description: 'Category name to filter by',
-        routing: {
-          request: {
-            qs: { category: '={{$value}}' },
-          },
-        },
-      },
-      {
-        displayName: 'Count',
-        name: 'count',
-        type: 'number',
-        typeOptions: { minValue: 1, maxValue: 50 },
-        default: 30,
-        description: 'Number of videos to return (max 50)',
+        description: 'Number of videos to request (1 to 30). Each requested video costs 2 credits on success.',
         routing: {
           request: {
             qs: { count: '={{$value}}' },

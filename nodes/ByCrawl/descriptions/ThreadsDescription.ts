@@ -1,4 +1,5 @@
 import { INodeProperties } from 'n8n-workflow';
+import { checkThreads, retired, threadsSearchResults } from '../OperationChecks';
 
 export const threadsOperations: INodeProperties[] = [
   {
@@ -16,6 +17,7 @@ export const threadsOperations: INodeProperties[] = [
         description: 'Get a Threads user profile',
         action: 'Get a Threads user profile',
         routing: {
+          send: { preSend: [checkThreads] },
           request: {
             method: 'GET',
             url: '=/threads/users/{{$parameter["username"]}}',
@@ -25,9 +27,10 @@ export const threadsOperations: INodeProperties[] = [
       {
         name: 'Get User Posts',
         value: 'getUserPosts',
-        description: 'Get the first public batch of user posts; no pagination or complete history',
+        description: 'Get the first public batch of user posts. Pagination and complete history are unavailable.',
         action: 'Get posts by a Threads user',
         routing: {
+          send: { preSend: [checkThreads] },
           request: {
             method: 'GET',
             url: '=/threads/users/{{$parameter["username"]}}/posts',
@@ -45,26 +48,12 @@ export const threadsOperations: INodeProperties[] = [
         },
       },
       {
-        name: 'Get User Replies',
+        name: 'Get User Replies (Retired)',
         value: 'getUserReplies',
-        description: 'Retired by the gateway. Kept for existing workflows.',
-        action: 'Get replies by a Threads user',
+        description: 'Threads user replies are retired. To read replies to a known post ID, use HTTP Request with /threads/posts/{postId}/replies.',
+        action: 'Get User Replies (retired)',
         routing: {
-          request: {
-            method: 'GET',
-            url: '=/threads/users/{{$parameter["username"]}}/replies',
-          },
-          send: { paginate: true },
-          output: {
-            postReceive: [
-              {
-                type: 'rootProperty',
-                properties: {
-                  property: 'replies',
-                },
-              },
-            ],
-          },
+          send: { preSend: [retired('Threads user replies are retired. To read replies to a known post ID, use HTTP Request with /threads/posts/{postId}/replies.')] },
         },
       },
       {
@@ -73,6 +62,7 @@ export const threadsOperations: INodeProperties[] = [
         description: 'Get a single Threads post by ID',
         action: 'Get a Threads post',
         routing: {
+          send: { preSend: [checkThreads] },
           request: {
             method: 'GET',
             url: '=/threads/posts/{{$parameter["postId"]}}',
@@ -82,9 +72,10 @@ export const threadsOperations: INodeProperties[] = [
       {
         name: 'Get Many Posts',
         value: 'getManyPosts',
-        description: 'Get multiple Threads posts by IDs',
+        description: 'Get multiple Threads posts by ID or shortcode. A successful call costs 2 credits per requested entry.',
         action: 'Get multiple Threads posts',
         routing: {
+          send: { preSend: [checkThreads] },
           request: {
             method: 'GET',
             url: '/threads/posts',
@@ -97,9 +88,10 @@ export const threadsOperations: INodeProperties[] = [
       {
         name: 'Search Posts',
         value: 'searchPosts',
-        description: 'Search Threads posts by keyword',
+        description: 'One public batch. A successful Top or Recent search costs 3 credits, including empty and partial results.',
         action: 'Search Threads posts',
         routing: {
+          send: { preSend: [checkThreads] },
           request: {
             method: 'GET',
             url: '/threads/posts/search',
@@ -107,16 +99,7 @@ export const threadsOperations: INodeProperties[] = [
               q: '={{$parameter["query"]}}',
             },
           },
-          output: {
-            postReceive: [
-              {
-                type: 'rootProperty',
-                properties: {
-                  property: 'posts',
-                },
-              },
-            ],
-          },
+          output: { postReceive: [threadsSearchResults] },
         },
       },
       {
@@ -132,7 +115,7 @@ export const threadsOperations: INodeProperties[] = [
               q: '={{$parameter["query"]}}',
             },
           },
-          send: { paginate: true },
+          send: { preSend: [checkThreads] },
           output: {
             postReceive: [
               {
@@ -146,26 +129,12 @@ export const threadsOperations: INodeProperties[] = [
         },
       },
       {
-        name: 'Get Public Feed',
+        name: 'Get Public Feed (Retired)',
         value: 'getPublicFeed',
-        description: 'Unavailable on the current gateway. Kept for existing workflows.',
-        action: 'Get the Threads public feed',
+        description: 'Threads public feed is retired. Use Search Posts with a keyword for a public sample.',
+        action: 'Get Public Feed (retired)',
         routing: {
-          request: {
-            method: 'GET',
-            url: '/threads/feed/public',
-          },
-          send: { paginate: true },
-          output: {
-            postReceive: [
-              {
-                type: 'rootProperty',
-                properties: {
-                  property: 'posts',
-                },
-              },
-            ],
-          },
+          send: { preSend: [retired('Threads public feed is retired. Use Search Posts with a keyword for a public sample.')] },
         },
       },
     ],
@@ -183,7 +152,7 @@ export const threadsFields: INodeProperties[] = [
     displayOptions: {
       show: {
         resource: ['threads'],
-        operation: ['getUser', 'getUserPosts', 'getUserReplies'],
+        operation: ['getUser', 'getUserPosts'],
       },
     },
     description: 'The Threads username (without @)',
@@ -200,7 +169,7 @@ export const threadsFields: INodeProperties[] = [
         operation: ['getPost'],
       },
     },
-    description: 'The Threads post ID',
+    description: 'The Threads post ID or shortcode',
   },
   {
     displayName: 'Post IDs',
@@ -214,7 +183,7 @@ export const threadsFields: INodeProperties[] = [
         operation: ['getManyPosts'],
       },
     },
-    description: 'Comma-separated list of Threads post IDs',
+    description: 'Comma-separated Threads post IDs or shortcodes. Remove duplicates before requesting.',
   },
   {
     displayName: 'Query',
@@ -231,32 +200,22 @@ export const threadsFields: INodeProperties[] = [
     description: 'Search keyword',
   },
   {
-    displayName: 'Additional Fields',
-    name: 'additionalFields',
-    type: 'collection',
-    placeholder: 'Add Field',
-    default: {},
-    displayOptions: {
-      show: {
-        resource: ['threads'],
-        operation: ['getUserReplies'],
-      },
-    },
-    options: [
-      {
-        displayName: 'Count',
-        name: 'count',
-        type: 'number',
-        typeOptions: { minValue: 1 },
-        default: 10,
-        description: 'Number of results to return',
-        routing: {
-          request: {
-            qs: { count: '={{$value}}' },
-          },
-        },
-      },
-    ],
+    displayName: 'Count',
+    name: 'userCount',
+    type: 'number',
+    typeOptions: { minValue: 1, maxValue: 25 },
+    default: 10,
+    displayOptions: { show: { resource: ['threads'], operation: ['searchUsers'] } },
+    description: 'Maximum number of profiles in a single batch',
+    routing: { request: { qs: { count: '={{$value}}' } } },
+  },
+  {
+    displayName: 'Include Search Metadata',
+    name: 'includeSearchMetadata',
+    type: 'boolean',
+    default: false,
+    displayOptions: { show: { resource: ['threads'], operation: ['searchPosts'] } },
+    description: 'Whether to keep one item with posts and search details, even for empty or incomplete batches. By default each post becomes one output item.',
   },
   {
     displayName: 'Search Options',
@@ -280,6 +239,7 @@ export const threadsFields: INodeProperties[] = [
           { name: 'Recent (Chronological)', value: 'recent' },
         ],
         default: 'top',
+        description: 'Top is the default. Choose Recent for time filters or more than 25 posts.',
         routing: {
           request: {
             qs: { search_type: '={{$value}}' },
@@ -292,7 +252,7 @@ export const threadsFields: INodeProperties[] = [
         type: 'number',
         typeOptions: { minValue: 1, maxValue: 200 },
         default: 10,
-        description: 'Maximum results: 25 for Top, 200 for Recent. Recent has a 20-credit minimum.',
+        description: 'Maximum 25 for Top and 200 for Recent. Default 10. Each successful call costs 3 credits.',
         routing: {
           request: {
             qs: { count: '={{$value}}' },
@@ -304,7 +264,7 @@ export const threadsFields: INodeProperties[] = [
         name: 'since',
         type: 'dateTime',
         default: '',
-        description: 'Lower time bound; only valid for Recent search',
+        description: 'Start time with timezone, for Recent searches only',
         routing: {
           request: {
             qs: { since: '={{$value}}' },
@@ -316,68 +276,10 @@ export const threadsFields: INodeProperties[] = [
         name: 'until',
         type: 'dateTime',
         default: '',
-        description: 'Upper time bound; only valid for Recent search',
+        description: 'End time with timezone, for Recent searches only',
         routing: {
           request: {
             qs: { until: '={{$value}}' },
-          },
-        },
-      },
-    ],
-  },
-  {
-    displayName: 'Additional Fields',
-    name: 'additionalFields',
-    type: 'collection',
-    placeholder: 'Add Field',
-    default: {},
-    displayOptions: {
-      show: {
-        resource: ['threads'],
-        operation: ['getPost', 'getManyPosts'],
-      },
-    },
-    options: [
-      {
-        displayName: 'Mode',
-        name: 'mode',
-        type: 'options',
-        options: [
-          { name: 'Default', value: 'default' },
-          { name: 'Full', value: 'full' },
-        ],
-        default: 'default',
-        description: 'Use "full" for more detailed post data (costs more credits)',
-        routing: {
-          request: {
-            qs: { mode: '={{$value}}' },
-          },
-        },
-      },
-    ],
-  },
-  {
-    displayName: 'Additional Fields',
-    name: 'additionalFields',
-    type: 'collection',
-    placeholder: 'Add Field',
-    default: {},
-    displayOptions: {
-      show: {
-        resource: ['threads'],
-        operation: ['getPublicFeed'],
-      },
-    },
-    options: [
-      {
-        displayName: 'Country',
-        name: 'country',
-        type: 'string',
-        default: 'TW',
-        description: 'Country code for the feed (e.g., TW, US, JP)',
-        routing: {
-          request: {
-            qs: { country: '={{$value}}' },
           },
         },
       },

@@ -10,7 +10,7 @@ test('Threads user posts has no automatic pagination or inert count controls', (
   assert.equal(operation.routing.send?.paginate, undefined);
   assert.equal(operation.routing.output.postReceive[0].properties.property, 'posts');
   for (const name of ['returnAll', 'limit']) {
-    assert.deepEqual(properties.find(p => p.name === name).displayOptions.hide, { resource: ['threads'], operation: ['getUserPosts'] });
+    assert.deepEqual(properties.find(p => p.name === name).displayOptions.hide, { resource: ['threads'] });
   }
   assert.equal(properties.some(p => p.name === 'additionalFields' && p.displayOptions?.show?.resource?.includes('threads') && p.displayOptions?.show?.operation?.includes('getUserPosts')), false);
 });
@@ -71,15 +71,16 @@ test('Threads search sends current wire names and does not invent pagination', (
   assert.equal(search.routing.request.url, '/threads/posts/search');
   assert.equal(search.routing.request.qs.q, '={{$parameter["query"]}}');
   assert.ok(!search.routing.send?.paginate);
-  assert.equal(search.routing.output.postReceive[0].properties.property, 'posts');
+  assert.equal(typeof search.routing.output.postReceive[0], 'function');
   const options = properties.find(p => p.name === 'searchOptions' && p.displayOptions.show.resource.includes('threads')).options;
   for (const [name, wire] of [['searchType', 'search_type'], ['count', 'count'], ['since', 'since'], ['until', 'until']]) {
     const field = options.find(p => p.name === name);
     assert.equal(field.routing.request.qs[wire], '={{$value}}');
   }
 });
-test('credentials stay in the authenticated header', () => {
+test('credential validation uses the unmetered account route and the authenticated header', () => {
   const credentials = new ByCrawlApi();
+  assert.deepEqual(credentials.test.request, { method: 'GET', baseURL: 'https://api.bycrawl.com', url: '/account' });
   assert.equal(credentials.authenticate.properties.headers['x-api-key'], '={{$credentials.apiKey}}');
   assert.equal(credentials.properties.find(p => p.name === 'apiKey').typeOptions.password, true);
 });

@@ -308,7 +308,7 @@ export const facebookFields: INodeProperties[] = [
         displayName: 'Location',
         name: 'location',
         type: 'string',
-        default: '',
+        default: 'taipei',
         description: 'Location for marketplace listings',
         routing: {
           request: {
@@ -347,7 +347,7 @@ export const facebookFields: INodeProperties[] = [
         displayName: 'Location',
         name: 'location',
         type: 'string',
-        default: '',
+        default: 'taipei',
         description: 'Location for marketplace search',
         routing: {
           request: {
