@@ -58,7 +58,12 @@ default to 10 posts.
 | Top (default) | 1 to 25 | Omit Since and Until |
 | Recent | 1 to 200 | Optional inclusive bounds with a timezone, such as `2026-12-15T08:00:00+08:00` |
 
-Keep Since at or before Until. Use **Include Search Metadata** to decide how a
+Keep Since at or before Until. In expressions, use `{{ $now.toISO() }}` to
+supply a timestamp and keep large IDs as strings throughout the workflow.
+Remove an optional filter to use its default. A configured Count or date that
+evaluates to a missing value fails before that search is sent.
+
+Use **Include Search Metadata** to decide how a
 downstream node handles incomplete batches.
 
 - **Off** (default). Each entry in `posts` becomes one item. An empty list
@@ -123,7 +128,10 @@ Count controls the API request. Limit only caps the output and cannot reduce
 the cost of a batch. For example, TikTok Search Videos with Limit 1 and no Count
 still requests 20 videos. A workflow retry can repeat successful requests and
 incur additional charges. Check how many items enter the node and review the
-previous execution before enabling retries.
+previous execution before enabling retries. With several input items, a failed
+validation only protects the affected input. Other searches in the same run can
+already have succeeded. List items keep their input links even if an earlier
+search was empty.
 
 ## Resources
 

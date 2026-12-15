@@ -22,6 +22,9 @@ export function integer(field: string, input: unknown, max: number): number {
 }
 
 function required(input: unknown, field: string): string {
+  if (input != null && typeof input !== 'string') {
+    throw new Error(field + ' must be text.' + (field.includes('ID') ? ' Pass IDs as strings to preserve all digits.' : ''));
+  }
   if (typeof input !== 'string' || !input.trim()) throw new Error(field + ' is required.');
   return input;
 }
@@ -39,6 +42,9 @@ function segment(request: IHttpRequestOptions, input: unknown, field: string, re
 
 // n8n dateTime inputs are ISO strings. Reject missing timezones and normalized invalid dates.
 function instant(field: string, raw: unknown): { ms: number, micros: string } {
+  if (typeof raw !== 'string') {
+    throw new Error(field + ' needs a timestamp including timezone. For a DateTime expression use .toISO().');
+  }
   const value = required(raw, field);
   const parsed = /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/.exec(value);
   const time = Date.parse(value);
@@ -57,15 +63,15 @@ const searches = new WeakMap<IExecuteSingleFunctions, { count: number, full: boo
 
 function checkSearch(qs: IDataObject): number {
   required(qs.q, 'Query');
-  const type = qs.search_type === undefined ? 'top' : qs.search_type;
+  const type = 'search_type' in qs ? qs.search_type : 'top';
   if (type !== 'top' && type !== 'recent') throw new Error('Choose Top or Recent for Search Type.');
   const recent = type === 'recent';
-  const count = qs.count === undefined ? 10 : integer('Count', qs.count, recent ? 200 : 25);
-  if (!recent && (qs.since !== undefined || qs.until !== undefined)) {
+  const count = 'count' in qs ? integer('Count', qs.count, recent ? 200 : 25) : 10;
+  if (!recent && ('since' in qs || 'until' in qs)) {
     throw new Error('Choose Recent to use Since or Until.');
   }
-  const since = qs.since === undefined ? undefined : instant('Since', qs.since);
-  const until = qs.until === undefined ? undefined : instant('Until', qs.until);
+  const since = 'since' in qs ? instant('Since', qs.since) : undefined;
+  const until = 'until' in qs ? instant('Until', qs.until) : undefined;
   if (since && until && (since.ms > until.ms || (since.ms === until.ms && since.micros > until.micros))) {
     throw new Error('Since must be at or before Until.');
   }
@@ -82,7 +88,7 @@ export async function checkThreads(this: IExecuteSingleFunctions, request: IHttp
   }
   if (op === 'searchUsers') {
     required(qs.q, 'Query');
-    if (qs.count !== undefined) integer('Count', qs.count, 25);
+    if ('count' in qs) integer('Count', qs.count, 25);
   }
   if (op === 'getUser' || op === 'getUserPosts') {
     segment(request, this.getNodeParameter('username'), 'Username', op === 'getUser', op === 'getUser' ? '' : '/posts');
@@ -104,7 +110,8 @@ export async function checkTikTok(this: IExecuteSingleFunctions, request: IHttpR
     const suffix = op === 'getVideoComments' ? '/comments' : op === 'getVideoSubtitles' ? '/subtitles' : '';
     segment(request, this.getNodeParameter('videoId'), 'Video ID', op === 'getVideo', suffix);
   }
-  if (qs.count !== undefined) integer('Count', qs.count, op === 'searchVideos' ? 30 : 50);
+  if ('count' in qs) integer('Count', qs.count, op === 'searchVideos' ? 30 : 50);
+  if ('language' in qs) required(qs.language, 'Language');
   return request;
 }
 
@@ -117,8 +124,8 @@ export async function checkPtt(this: IExecuteSingleFunctions, request: IHttpRequ
     segment(request, this.getNodeParameter('boardName'), 'Board Name', false, suffix);
   }
   if (op === 'searchPosts') required(qs.q, 'Query');
-  if (qs.count !== undefined) integer('Count', qs.count, 40);
-  if (qs.page !== undefined) integer('Page', qs.page, Number.MAX_SAFE_INTEGER);
+  if ('count' in qs) integer('Count', qs.count, 40);
+  if ('page' in qs) integer('Page', qs.page, Number.MAX_SAFE_INTEGER);
   return request;
 }
 
@@ -127,8 +134,44 @@ function record(value: unknown): value is IDataObject {
 }
 
 function valid(value: unknown): value is IDataObject {
-  return record(value) && !value.error && !value.warning && value.success !== false && value.ok !== false
-    && [value.errors, value.warnings].every(v => !v || (Array.isArray(v) && v.length === 0));
+  if (!record(value) || value.error || value.warning) return false;
+  if ('success' in value && value.success !== true) return false;
+  if ('ok' in value && value.ok !== true) return false;
+  if ('statusCode' in value) {
+    const code = value.statusCode;
+    if ((typeof code !== 'number' && typeof code !== 'string') || !/^2\d\d$/.test(String(code))) return false;
+  }
+  return [value.errors, value.warnings].every(v => !v || (Array.isArray(v) && v.length === 0));
+}
+
+// With more than one input, n8n cannot infer the original item after a list
+// expands or an empty result removes a row.
+export function pairedItem(ctx: IExecuteSingleFunctions, json: IDataObject): INodeExecutionData {
+  if (!record(json)) throw new Error('Missing data in the ByCrawl response.');
+  return { json, pairedItem: { item: ctx.getItemIndex() } };
+}
+
+export async function arrayResults(
+  this: IExecuteSingleFunctions,
+  _items: INodeExecutionData[],
+  response: IN8nHttpFullResponse,
+): Promise<INodeExecutionData[]> {
+  if (!Array.isArray(response.body) || !response.body.every(valid)) {
+    throw new Error('Invalid ByCrawl result list.');
+  }
+  return response.body.map(row => pairedItem(this, row));
+}
+
+export async function threadsListResults(
+  this: IExecuteSingleFunctions,
+  _items: INodeExecutionData[],
+  response: IN8nHttpFullResponse,
+): Promise<INodeExecutionData[]> {
+  const body: unknown = response.body;
+  const root = this.getNodeParameter('operation') === 'searchUsers' ? 'users' : 'posts';
+  const rows = valid(body) && !body.queued && body[root];
+  if (!Array.isArray(rows) || !rows.every(valid)) throw new Error('Invalid Threads ' + root + ' list.');
+  return rows.map(row => pairedItem(this, row));
 }
 
 export async function threadsSearchResults(
@@ -140,7 +183,7 @@ export async function threadsSearchResults(
   searches.delete(this);
   if (!request) throw new Error('Missing Threads search request context.');
   const body: unknown = response.body;
-  if (!valid(body) || !Array.isArray(body.posts) || body.posts.length > request.count || !body.posts.every(
+  if (!valid(body) || body.queued || !Array.isArray(body.posts) || body.posts.length > request.count || !body.posts.every(
     item => valid(item) && typeof item.id === 'string' && item.id.trim(),
   )) {
     throw new Error('Invalid Threads search response. Check the post list before retrying.');
@@ -148,20 +191,23 @@ export async function threadsSearchResults(
   const { search } = body;
   if ((request.full || search !== undefined)
     && (!valid(search) || typeof search.partial !== 'boolean'
+      || ('reason' in search && search.reason !== (search.partial ? 'incomplete_results' : null))
       || search.requestedCount !== request.count || search.returnedCount !== body.posts.length)) {
     throw new Error('Missing or inconsistent Threads search metadata. Check the batch before retrying.');
   }
-  if (request.full) return [{ json: body }];
-  return body.posts.map(post => ({ json: post as IDataObject }));
+  if (request.full) return [pairedItem(this, body)];
+  return body.posts.map(post => pairedItem(this, post as IDataObject));
 }
 
 export async function checkMaps(this: IExecuteSingleFunctions, request: IHttpRequestOptions) {
   const search = this.getNodeParameter('operation') === 'searchPlaces';
   required(search ? request.qs?.q : request.qs?.query, search ? 'Query' : 'Place Query');
+  if (request.qs && 'language' in request.qs) required(request.qs.language, 'Language');
   return request;
 }
 
 export async function placesSearchResults(
+  this: IExecuteSingleFunctions,
   _items: INodeExecutionData[],
   response: IN8nHttpFullResponse,
 ): Promise<INodeExecutionData[]> {
@@ -173,7 +219,7 @@ export async function placesSearchResults(
     throw new Error(message);
   }
   const result = wrapped ? body.data : body;
-  if (!valid(result)) throw new Error(message);
+  if (!valid(result) || result.queued) throw new Error(message);
 
   // A specific query can resolve directly to a place instead of a list.
   const one = result.resultType === 'place';
@@ -187,6 +233,6 @@ export async function placesSearchResults(
     if (!valid(place) || ![place.name, place.placeId, place.address].some(v => typeof v === 'string' && v.trim())) {
       throw new Error(message);
     }
-    return { json: place };
+    return pairedItem(this, place);
   });
 }

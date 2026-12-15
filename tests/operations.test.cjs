@@ -7,6 +7,7 @@ const ops = (name) => node.properties.find(p => p.name === 'operation' && p.disp
 const active = (resource, operation, params = {}) =>
   NodeHelpers.getNodeParameters(node.properties, { resource, operation, ...params }, true, false, { typeVersion: 1 }, node);
 const context = (args) => ({
+  getItemIndex: () => args.itemIndex ?? 0,
   getNode: () => ({ name: 'ByCrawl', type: 'test', typeVersion: 1, parameters: args }),
   getNodeParameter: (k, fallback) => args[k] ?? fallback,
 });
@@ -25,8 +26,8 @@ async function search(body, params = {}) {
   const actions = ops('threads').find(i => i.value === 'searchPosts').routing.output.postReceive;
   const ctx = context({ resource: 'threads', operation: 'searchPosts', ...params });
   const route = ops('threads').find(i => i.value === 'searchPosts').routing;
-  const count = params.searchOptions?.count;
-  for (const check of route.send.preSend) await check.call(ctx, { qs: { q: 'valid', count } });
+  const qs = { q: 'valid', ...params.searchOptions };
+  for (const check of route.send.preSend) await check.call(ctx, { qs });
   let items = [{ json: body }];
   for (const action of actions) {
     assert.equal(typeof action, 'function');
@@ -76,9 +77,9 @@ test('one result per post is still the default, full mode keeps the unmodified b
     for (const partial of [false, true]) {
       const body = { posts, search: { requestedCount: 10, returnedCount: posts.length, partial,
         reason: partial ? 'incomplete_results' : null } };
-      assert.deepEqual(await search(body), posts.map(json => ({ json })));
+      assert.deepEqual(await search(body), posts.map(json => ({ json, pairedItem: { item: 0 } })));
       const result = await search(body, { includeSearchMetadata: true });
-      assert.deepEqual(result, [{ json: body }]);
+      assert.deepEqual(result, [{ json: body, pairedItem: { item: 0 } }]);
     }
   }
   assert.deepEqual(await search({ posts: [] }), []);
@@ -97,6 +98,11 @@ test('missing or contradictory search output fails without substituting an empty
     { posts: [], search: { ...valid, requestedCount: 9 } },
     { posts: [], search: { ...valid, returnedCount: 1 } },
     { posts: [], search: valid, ok: false },
+    { posts: [], search: valid, statusCode: 502 },
+    { posts: [], search: valid, ok: 'false' },
+    { posts: [], search: valid, success: 0 },
+    { posts: [], search: { ...valid, reason: 'incomplete_results' } },
+    { posts: [], search: { ...valid, partial: true, reason: null } },
     { posts: [], search: valid, errors: ['unavailable'] },
     { posts: [], search: valid, warnings: ['unavailable'] },
     { posts: [], search: { ...valid, success: false } },
@@ -158,7 +164,7 @@ test('Threads uses the actual request count and output choice once per input', a
     args.includeSearchMetadata = !args.includeSearchMetadata;
     const body = { posts: [], search: { requestedCount: count, returnedCount: 0, partial: false } };
     return async () => assert.deepEqual(await route.output.postReceive[0].call(ctx, [], { body }),
-      count === 25 ? [] : [{ json: body }]);
+      count === 25 ? [] : [{ json: body, pairedItem: { item: 0 } }]);
   }));
   for (const check of requests.reverse()) await check();
   for (const value of ['false', 1, 'yes']) {
@@ -187,7 +193,7 @@ test('Google Maps search handles a list, a single match and an empty batch', asy
   const single = { resultType: 'place', place };
   for (const payload of [single, list, { places: [place] }]) {
     for (const body of [payload, { success: true, queued: true, data: payload }]) {
-      assert.deepEqual(await run(body), [{ json: place }]);
+      assert.deepEqual(await run(body), [{ json: place, pairedItem: { item: 0 } }]);
     }
   }
   assert.deepEqual(await run({ resultType: 'list', places: [], totalResults: 0 }), []);
@@ -195,9 +201,71 @@ test('Google Maps search handles a list, a single match and an empty batch', asy
     null, {}, { resultType: 'place' }, { resultType: 'other', places: [] },
     { places: [null] }, { places: [{}] }, { ...list, place }, { ...single, places: [] },
     { ...single, place: { name: 'x', error: 'invalid' } }, { ...list, warnings: ['invalid'] },
+    { ...list, ok: 'false' }, { ...single, success: 0 }, { ...single, statusCode: 500 },
     { success: false, data: single }, { success: true, data: { ...list, error: 'failed' } },
     { success: true, queued: true }, { ...list, data: single },
   ]) await assert.rejects(run(body), /Google Maps/);
   await assert.rejects(prepare('gmaps', 'searchPlaces', { q: '  ' }), /Query/);
   await assert.rejects(prepare('gmaps', 'getPlace', { query: '' }), /Query/);
+});
+
+test('an unresolved configured filter cannot silently request the default batch', async () => {
+  for (const [res, op, key, params] of [
+    ['threads', 'searchPosts', 'search_type', {}],
+    ['threads', 'searchPosts', 'since', {}],
+    ['threads', 'searchPosts', 'until', {}],
+    ['threads', 'searchPosts', 'count', {}],
+    ['threads', 'searchUsers', 'count', {}],
+    ['tiktok', 'searchVideos', 'count', {}],
+    ['tiktok', 'getUserVideos', 'count', { username: 'demo' }],
+    ['ptt', 'getBoardPosts', 'page', { boardName: 'Stock' }],
+    ['ptt', 'getBoardPosts', 'count', { boardName: 'Stock' }],
+    ['ptt', 'searchPosts', 'count', { boardName: 'Stock' }],
+    ['gmaps', 'searchPlaces', 'language', {}],
+    ['tiktok', 'getVideoSubtitles', 'language', { videoId: '123' }],
+  ]) {
+    const qs = op === 'searchPosts' && res === 'threads' ? { q: 'tea', search_type: 'recent' } : { q: 'tea' };
+    assert.deepEqual((await prepare(res, op, qs, params)).qs, qs);
+    for (const value of [undefined, null, '']) {
+      await assert.rejects(prepare(res, op, { ...qs, [key]: value }, params), /Count|Page|Type|Since|Until|Language/);
+    }
+  }
+});
+
+test('links each result to its own input when an earlier search returns nothing', async () => {
+  const maps = ops('gmaps').find(i => i.value === 'searchPlaces').routing.output.postReceive[0];
+  for (const n of [0, 1, 2]) {
+    const posts = Array.from({ length: n }, (_, i) => ({ id: String(i) }));
+    const places = Array.from({ length: n }, (_, i) => ({ name: String(i) }));
+    const body = { posts, search: { partial: false, returnedCount: n, requestedCount: 10 } };
+    const itemIndex = n === 0 ? 0 : 1;
+    const pairedItem = { item: itemIndex };
+    const expectPaired = json => ({ json, pairedItem });
+    assert.deepEqual(await search(body, { itemIndex }), posts.map(expectPaired));
+    assert.deepEqual(await search(body, { itemIndex, includeSearchMetadata: true }), [expectPaired(body)]);
+    assert.deepEqual(await maps.call(context({ itemIndex }), [], { body: { places } }), places.map(expectPaired));
+  }
+});
+
+test('keeps the input index on unpaginated user, post and suggestion lists', async () => {
+  const rows = [{ id: 'one' }, { id: 'two' }];
+  for (const [res, operation, root] of [
+    ['threads', 'getUserPosts', 'posts'], ['threads', 'searchUsers', 'users'],
+    ['threads', 'getManyPosts'], ['trustpilot', 'getSuggestions'],
+  ]) {
+    const ctx = context({ itemIndex: 5, operation });
+    const output = ops(res).find(o => o.value === operation).routing.output.postReceive[0];
+    const run = body => output.call(ctx, [], { body });
+    assert.deepEqual(await run(root ? { [root]: rows } : rows),
+      rows.map(json => ({ json, pairedItem: { item: 5 } })));
+    assert.deepEqual(await run(root ? { [root]: [] } : []), []);
+    await assert.rejects(run(undefined), /list/);
+    await assert.rejects(run(root ? { [root]: [null] } : [null]), /list/);
+  }
+});
+
+test('gives actionable guidance for DateTime objects and numeric IDs', async () => {
+  const qs = { q: 'tea', since: { isLuxonDateTime: true }, search_type: 'recent' };
+  await assert.rejects(prepare('threads', 'searchPosts', qs), /toISO/);
+  await assert.rejects(prepare('threads', 'getPost', {}, { postId: 123 }), /strings/);
 });

@@ -4,7 +4,7 @@ import type {
 	IExecutePaginationFunctions,
 	INodeExecutionData,
 } from 'n8n-workflow';
-import { integer } from './OperationChecks';
+import { integer, pairedItem } from './OperationChecks';
 
 // Several single-batch operations share the same name as a paginated operation.
 const pageParameters = new Map<string, 'cursor' | 'after' | 'page'>([
@@ -90,7 +90,7 @@ export async function byCrawlApiPagination(
 			});
 			signal?.throwIfAborted();
 			for (const item of page) {
-				items.push(item);
+				items.push(item.pairedItem ? item : { ...item, ...pairedItem(this, item.json) });
 				if (items.length >= limit) return items;
 			}
 			if (!parameter || !page.length) break;

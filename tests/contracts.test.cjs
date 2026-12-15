@@ -8,7 +8,7 @@ test('Threads user posts has no automatic pagination or inert count controls', (
   const properties = new ByCrawl().description.properties;
   const operation = properties.find(p => p.name === 'operation' && p.displayOptions?.show?.resource?.includes('threads')).options.find(o => o.value === 'getUserPosts');
   assert.equal(operation.routing.send?.paginate, undefined);
-  assert.equal(operation.routing.output.postReceive[0].properties.property, 'posts');
+  assert.equal(typeof operation.routing.output.postReceive[0], 'function');
   for (const name of ['returnAll', 'limit']) {
     assert.deepEqual(properties.find(p => p.name === name).displayOptions.hide, { resource: ['threads'] });
   }
@@ -18,6 +18,7 @@ test('Threads user posts has no automatic pagination or inert count controls', (
 async function paginate(pages, { returnAll = true, limit = 50 } = {}) {
   const cursors = [];
   const result = await byCrawlApiPagination.call({
+    getItemIndex: () => 2,
     getNodeParameter: name => ({ resource: 'instagram', operation: 'getUserPosts', returnAll, limit })[name],
     makeRoutingRequest: async request => {
       cursors.push(request.options.qs.cursor);
@@ -35,12 +36,12 @@ test('compiled pagination preserves query params and supports cursor envelopes',
   for (const envelope of [{ cursor: 'next', hasMore: true }, { nextCursor: 'next' }, { pageInfo: { endCursor: 'next', hasNextPage: true } }]) {
     const first = { json: { id: 1, ...envelope } };
     const last = { json: { id: 2 } };
-    assert.deepEqual(await paginate([[first], [last]]), { result: [first, last], cursors: [undefined, 'next'] });
+    assert.deepEqual(await paginate([[first], [last]]), { result: [first, last].map(item => ({ ...item, pairedItem: { item: 2 } })), cursors: [undefined, 'next'] });
   }
 });
 test('pagination respects limits, empty pages and provider failures', async () => {
   const items = [{ json: { id: 1 } }, { json: { id: 2, cursor: 'next' } }];
-  assert.deepEqual((await paginate([items], { returnAll: false, limit: 1 })).result, [items[0]]);
+  assert.deepEqual((await paginate([items], { returnAll: false, limit: 1 })).result, [{ ...items[0], pairedItem: { item: 2 } }]);
   assert.deepEqual((await paginate([[]])).result, []);
   await assert.rejects(paginate([new Error('provider unavailable')]), /provider unavailable/);
 });

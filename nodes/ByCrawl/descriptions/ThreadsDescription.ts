@@ -1,5 +1,5 @@
 import { INodeProperties } from 'n8n-workflow';
-import { checkThreads, retired, threadsSearchResults } from '../OperationChecks';
+import { arrayResults, checkThreads, retired, threadsListResults, threadsSearchResults } from '../OperationChecks';
 
 export const threadsOperations: INodeProperties[] = [
   {
@@ -35,16 +35,7 @@ export const threadsOperations: INodeProperties[] = [
             method: 'GET',
             url: '=/threads/users/{{$parameter["username"]}}/posts',
           },
-          output: {
-            postReceive: [
-              {
-                type: 'rootProperty',
-                properties: {
-                  property: 'posts',
-                },
-              },
-            ],
-          },
+          output: { postReceive: [threadsListResults] },
         },
       },
       {
@@ -83,6 +74,7 @@ export const threadsOperations: INodeProperties[] = [
               ids: '={{$parameter["postIds"]}}',
             },
           },
+          output: { postReceive: [arrayResults] },
         },
       },
       {
@@ -116,16 +108,7 @@ export const threadsOperations: INodeProperties[] = [
             },
           },
           send: { preSend: [checkThreads] },
-          output: {
-            postReceive: [
-              {
-                type: 'rootProperty',
-                properties: {
-                  property: 'users',
-                },
-              },
-            ],
-          },
+          output: { postReceive: [threadsListResults] },
         },
       },
       {
