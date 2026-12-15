@@ -4,6 +4,7 @@ import type {
 	IExecutePaginationFunctions,
 	INodeExecutionData,
 } from 'n8n-workflow';
+import { integer, pairedItem } from './OperationChecks';
 
 // Several single-batch operations share the same name as a paginated operation.
 const pageParameters = new Map<string, 'cursor' | 'after' | 'page'>([
@@ -49,7 +50,8 @@ export async function byCrawlApiPagination(
 	const operation = this.getNodeParameter('operation', '');
 	const parameter = pageParameters.get(`${resource}.${operation}`);
 	const returnAll = this.getNodeParameter('returnAll', false);
-	const limit = returnAll ? Infinity : (this.getNodeParameter('limit', 50) as number);
+	if (typeof returnAll !== 'boolean') throw new Error('Return All must be a boolean.');
+	const limit = returnAll ? Infinity : integer('Limit', this.getNodeParameter('limit', 50), Number.MAX_SAFE_INTEGER);
 	const signal = this.getExecutionCancelSignal?.();
 	const items: INodeExecutionData[] = [];
 	const qs = { ...requestData.options.qs };
@@ -88,7 +90,7 @@ export async function byCrawlApiPagination(
 			});
 			signal?.throwIfAborted();
 			for (const item of page) {
-				items.push(item);
+				items.push(item.pairedItem ? item : { ...item, ...pairedItem(this, item.json) });
 				if (items.length >= limit) return items;
 			}
 			if (!parameter || !page.length) break;

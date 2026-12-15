@@ -15,6 +15,7 @@ function routing(resource, operation, pages, { qs = {}, limit, controller = new 
   const request = { options: { qs }, preSend: [], postReceive: original, paginate: true };
   const queries = [];
   const context = {
+    getItemIndex: () => 3,
     getNodeParameter: key => ({ resource, operation, returnAll: limit === undefined, limit })[key],
     getExecutionCancelSignal: () => controller.signal,
     async makeRoutingRequest(options) {
@@ -66,7 +67,7 @@ test('pagination reads the envelope while preserving real operation outputs and 
   ]) {
     const { run, queries } = routing(resource, operation,
       [{ [root]: [first], ...metadata }, { [root]: [second] }], { qs: { q: 'fixture' } });
-    assert.deepEqual(await run(), [{ json: first }, { json: second }]);
+    assert.deepEqual(await run(), [first, second].map(json => ({ json, pairedItem: { item: 3 } })));
     assert.deepEqual(queries, [{ q: 'fixture' }, { q: 'fixture', ...query }]);
   }
 });
@@ -75,7 +76,7 @@ test('stop on a limit, terminal marker, empty page, repeated token or provider p
   const testLimit = routing('instagram', 'getUserPosts', [
     { posts: [first], nextCursor: 'next' }, { posts: [second, first], nextCursor: 'unused' },
   ], { limit: 2 });
-  assert.deepEqual(await testLimit.run(), [{ json: first }, { json: second }]);
+  assert.deepEqual(await testLimit.run(), [first, second].map(json => ({ json, pairedItem: { item: 3 } })));
   assert.equal(testLimit.queries.length, 2);
   for (const [resource, operation, body, qs] of [
     ['tiktok', 'getVideoComments', { comments: [first], cursor: 'unused', hasMore: false }],

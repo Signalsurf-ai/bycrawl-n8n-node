@@ -1,4 +1,5 @@
 import { INodeProperties } from 'n8n-workflow';
+import { checkPtt } from '../OperationChecks';
 
 export const pttOperations: INodeProperties[] = [
   {
@@ -16,6 +17,7 @@ export const pttOperations: INodeProperties[] = [
         description: 'Get PTT board info',
         action: 'Get PTT board info',
         routing: {
+          send: { preSend: [checkPtt] },
           request: {
             method: 'GET',
             url: '=/ptt/boards/{{$parameter["boardName"]}}',
@@ -32,7 +34,7 @@ export const pttOperations: INodeProperties[] = [
             method: 'GET',
             url: '=/ptt/boards/{{$parameter["boardName"]}}/posts',
           },
-          send: { paginate: true },
+          send: { paginate: true, preSend: [checkPtt] },
           output: {
             postReceive: [
               {
@@ -51,6 +53,7 @@ export const pttOperations: INodeProperties[] = [
         description: 'Get a single PTT post with pushes',
         action: 'Get a single PTT post with pushes',
         routing: {
+          send: { preSend: [checkPtt] },
           request: {
             method: 'GET',
             url: '/ptt/posts',
@@ -73,7 +76,7 @@ export const pttOperations: INodeProperties[] = [
               q: '={{$parameter["query"]}}',
             },
           },
-          send: { paginate: true },
+          send: { paginate: true, preSend: [checkPtt] },
           output: {
             postReceive: [
               {
@@ -164,9 +167,9 @@ export const pttFields: INodeProperties[] = [
         displayName: 'Page',
         name: 'page',
         type: 'number',
-        typeOptions: {},
+        typeOptions: { minValue: 1 },
         default: 1,
-        description: 'PTT index page number; omit for latest',
+        description: 'PTT index page number. Leave Page out for the latest posts.',
         routing: {
           request: {
             qs: { page: '={{$value}}' },

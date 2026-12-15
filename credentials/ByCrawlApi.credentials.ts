@@ -31,7 +31,7 @@ export class ByCrawlApi implements ICredentialType {
   test: ICredentialTestRequest = {
     request: {
       baseURL: 'https://api.bycrawl.com',
-      url: '/threads/users/zuck',
+      url: '/account',
       method: 'GET',
     },
   };

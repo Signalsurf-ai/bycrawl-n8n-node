@@ -17,7 +17,7 @@ import { webFetchOperations, webFetchFields } from './descriptions/WebFetchDescr
 
 // Operations that return paginated lists (used for Return All / Limit display options)
 const paginatedOperations = [
-	'getUserPosts', 'getUserReplies', 'searchPosts', 'searchUsers', 'getPublicFeed',
+	'getUserPosts', 'searchPosts', 'searchUsers',
 	'getPostComments', 'getUserVideos', 'getVideoComments', 'searchVideos',
 	'getSubredditPosts', 'getCompanyJobs', 'searchJobs',
 	'getMarketplaceListings', 'searchMarketplace', 'searchTags',
@@ -85,7 +85,7 @@ export class ByCrawl implements INodeType {
 				default: false,
 				description: 'Whether to request all available pages on supported operations. Other operations return one batch. Each request may consume credits.',
 				displayOptions: {
-					hide: { resource: ['threads'], operation: ['getUserPosts'] },
+					hide: { resource: ['threads'] },
 					show: {
 						operation: paginatedOperations,
 					},
@@ -97,9 +97,9 @@ export class ByCrawl implements INodeType {
 				type: 'number',
 				typeOptions: { minValue: 1 },
 				default: 50,
-				description: 'Max number of results to return',
+				description: 'Maximum output items. Does not reduce Count or the cost of a request.',
 				displayOptions: {
-					hide: { resource: ['threads'], operation: ['getUserPosts'] },
+					hide: { resource: ['threads'] },
 					show: {
 						operation: paginatedOperations,
 						returnAll: [false],

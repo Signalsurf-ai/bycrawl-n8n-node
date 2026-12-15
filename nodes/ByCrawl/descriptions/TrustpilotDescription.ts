@@ -1,4 +1,5 @@
 import { INodeProperties } from 'n8n-workflow';
+import { arrayResults } from '../OperationChecks';
 
 export const trustpilotOperations: INodeProperties[] = [
   {
@@ -93,6 +94,7 @@ export const trustpilotOperations: INodeProperties[] = [
         description: 'Get business name autocomplete suggestions',
         action: 'Get business name autocomplete suggestions',
         routing: {
+          output: { postReceive: [arrayResults] },
           request: {
             method: 'GET',
             url: '/trustpilot/suggestions',
